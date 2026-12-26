@@ -161,6 +161,10 @@ static void fa_load(Fas *F, const int *order) {
     F->cc = fa_cost(F);
 }
 
+// a kernel call's start and end: its end from what is left of the run's budget, its work taken off what is left
+static void fa_open(Fas *F) { F->w0 = F->work; F->wend = cap_open(F->work); F->capped = 0; }
+static void fa_shut(Fas *F) { cap_close(F->work - F->w0); F->wend = LONG_MAX; F->capped = 0; }
+
 void *uhps_fas_new(int n, const int *off, const int *adj, const int *wd, uint64_t seed, int d, double Tp, int W,
                   int shuffle, double end) {
     Fas *F = calloc(1, sizeof(Fas));
@@ -186,12 +190,14 @@ void *uhps_fas_new(int n, const int *off, const int *adj, const int *wd, uint64_
     order_init(o, n, shuffle ? &F->rng : NULL);
     if (!shuffle) order_rank(o, n, (OrderKeys){sum});   // decreasing out-weight less in-weight
     free(sum);
+    fa_open(F);   // the opening's load, descent and save counted against the run; no descent step past its end
     fa_load(F, o);
     free(o);
     red_seed(&F->q, NULL);
     rng_shuffle(&F->rng, F->q.items.a, n);
     fa_descend(F);
     fa_save(F);
+    fa_shut(F);
     if (F->W >= 3) {   // the region move's dense window
         int w = F->W;
         perm_init(&F->L.P, w, d < w ? d : w - 1, seed ^ 0x9e3779b97f4a7c15ULL);
@@ -229,10 +235,6 @@ long uhps_fas_best(void *h, int *out) {
     memcpy(out, F->best, sizeof(int) * F->n);
     return F->bc;
 }
-
-// a kernel call's start and end: its end from what is left of the run's budget, its work taken off what is left
-static void fa_open(Fas *F) { F->w0 = F->work; F->wend = cap_open(F->work); F->capped = 0; }
-static void fa_shut(Fas *F) { cap_close(F->work - F->w0); F->wend = LONG_MAX; F->capped = 0; }
 
 // Place immediately after the drawn predecessor (slot zero means first).
 // Hold the moved items through one descent, then release them in draw order.
