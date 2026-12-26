@@ -29,6 +29,7 @@ static RedGraph red_graph(int n, const int64_t *off, const int *adj, uint64_t *w
         if (!g.bits) abort();
         for (int u = 0; u < n; u++) for (int64_t e = off[u]; e < off[u + 1]; e++)
             g.bits[u * g.words + (adj[e] >> 6)] |= 1ULL << (adj[e] & 63);
+        *work += (uint64_t)n * g.words + (uint64_t)off[n];   // the words zeroed, the bits set
     }
     return g;
 }
