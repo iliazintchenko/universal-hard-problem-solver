@@ -1315,7 +1315,7 @@ int uhps_steiner_tree(StW *W, const uint8_t *mask, int *out) {
     const uint64_t spent = W->work;
     for (int v = 0; v < W->n; v++) W->in[v] = mask[v] | W->term[v];
     st_true(W); st_rebuild(W);
-    if (!W->pz) W->work = spent;   // decoding the winning mask is outside the walk
+    W->work = spent;   // decoding the winning mask is outside the walk
     memcpy(out, W->te, sizeof(int) * W->nte);
     return W->nte;
 }

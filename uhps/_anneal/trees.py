@@ -187,17 +187,16 @@ def _steiner_mode(h, build):   # a walk's kicks as the settings say; build: the 
 
 def _steiner_once(new, nn, s, left, noise, stop):
     """One walk on a handle of its own from seed s for `left` work (noise on its first state, the CPU end stop; 0:
-    none), then its best's tree under the true weights. Returns the slice's best cost, the tree's cost, its edges, its
-    vertices (a mask), the walk's work and the work with the tree's decoding."""
+    none), then its best's tree under the true weights (not counted). Returns the slice's best cost, the tree's cost,
+    its edges, its vertices (a mask) and the walk's work."""
     h = new(s)
     _steiner_mode(h, 0)
     b = _lib.uhps_steiner_slice(h, left, int(noise), stop)
-    walked = int(_lib.uhps_steiner_work(h))
     x, out = np.zeros(nn, np.uint8), np.zeros(max(nn, 1), np.int32)
     _lib.uhps_steiner_best(h, x); k = _lib.uhps_steiner_tree(h, x, out); c = _lib.uhps_steiner_state(h, x)
     work = int(_lib.uhps_steiner_work(h))
     _lib.uhps_steiner_free(h)
-    return b, c, out[:k].copy(), x, walked, work
+    return b, c, out[:k].copy(), x, work
 
 
 def _steiner_search(new, nn, seed, num_steps, cpu_limit, target, t0, build=0, polish=0, plateau=0, rec=None):
@@ -370,9 +369,9 @@ def _pcstp_union(new, nn, ru, rv, rw, rpz, seed, num_steps, cpu_limit, target, t
         for _ in range(STEINER_UNION_K):
             if over():
                 break
-            _, c, te, x, walked, _ = _steiner_once(new, nn, int(seed) + (j << 32), max(1, min(walk, num_steps - spent)),
-                                                   j > 0, stop)
-            j += 1; spent += walked   # the tree's decoding not counted
+            _, c, te, x, walked = _steiner_once(new, nn, int(seed) + (j << 32), max(1, min(walk, num_steps - spent)),
+                                                j > 0, stop)
+            j += 1; spent += walked
             trees.append((c, te, x))
             if best is None or c < best[0]:
                 best = trees[-1]; log.append((spent, c))
@@ -626,10 +625,10 @@ def _pcstp(n, edges, weights, prizes, num_steps, seed, cpu_limit, target, books,
         fx = np.zeros(max(nn, 1), np.uint8)
         nf = _lib.uhps_steiner_fix_pc(nn, mm, ru, rv, rw, rpz, int(STEINER_FIX_TRIES), fx)
         # a walk's best bounds the tree; the dual ascent rooted at a fixed vertex takes out what no tree below it uses
-        ub, _, te, bx, _, work = _steiner_once(new, nn, int(seed) + ((r + 1) << 41),
-                                                max(1, int(STEINER_DA_PROBE * min(STEINER_UNIT, num_steps))), 0,
-                                                _cpu_until(t0, cpu_limit))
-        spent += work   # the tree's decoding counted
+        ub, _, te, bx, work = _steiner_once(new, nn, int(seed) + ((r + 1) << 41),
+                                            max(1, int(STEINER_DA_PROBE * min(STEINER_UNIT, num_steps))), 0,
+                                            _cpu_until(t0, cpu_limit))
+        spent += work
         t = tree(kept, vmap, coff, cids, aoff, aids, te, np.flatnonzero(bx))
         probe = t if probe is None or t[0] < probe[0] else probe
         k0 = k0 or int(bx.sum())   # the first walk's tree: its vertices
