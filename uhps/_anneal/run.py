@@ -541,8 +541,9 @@ def _built_walks(pre, n, keys, build, unit, num_steps, seed, cpu_limit, t0, *, t
 def _first_state(c, first, hs, before, target):
     """The run's first state (energy, state, work) once lane 0 is open (hs its walks; before, what was left of the
     native cap before it opened) from first, c.first or a start's: None, lane 0's first walk's best; a function of the
-    walks, its result; a state of none, charged the native work the opening took. With a positive c.opening_work, that
-    work is charged too, and lane 0's best becomes the first state where it is at the target."""
+    walks, its result; a state of none, charged the native work the opening took. A positive c.opening_work is charged
+    too. Without a state, lane 0's first walk's best, where it has one, becomes the first state where it is at the
+    target."""
     if first is None:
         first = (*c.best(hs[0]), 0)
     elif callable(first):
@@ -551,10 +552,10 @@ def _first_state(c, first, hs, before, target):
         first = (*first[:2], first[2] + before - _lib.uhps_cap_get())
     if c.opening_work:
         first = (*first[:2], first[2] + c.opening_work)
-        if first[1] is None and target is not None:
-            e, x = c.best(hs[0])
-            if e <= target:
-                first = (e, x, first[2])
+    if first[1] is None and target is not None and hs:
+        e, x = c.best(hs[0])
+        if e <= target:
+            first = (e, x, first[2])
     return first
 
 
