@@ -21,6 +21,8 @@ UFLP_STALL, UFLP_CAP = 15, 5000    # a descent ends after UFLP_STALL steps witho
 UFLP_ELITE, UFLP_FSTALL = 10, 10  # the fold move's elite size, and its descents' stall (as UFLP_STALL)
 UFLP_PAIR = 2                  # with the elite full, UFLP_PAIR of every 4 iterations combine two elite members instead of a new start
 UFLP_WSTALL = 200              # the kick lane's weighted walk starts over after UFLP_WSTALL x n x m work without a lower least
+SPECIAL_STREAMS = 64           # the special lanes' walks are numbered from this (seed + (SPECIAL_STREAMS + q) * 2^32), past
+                               # the plain lanes' walks (0 to the loop's table size) and cflp's start (17 to 37)
 
 
 def _rank_rows(costs, k=None, demand=None):
@@ -375,7 +377,7 @@ class _Locate:
             return h
 
         def folder():
-            h = new_walk(7)
+            h = new_walk(SPECIAL_STREAMS + 7)
             owns.append(np.inf)
 
             def state(h):
@@ -385,7 +387,7 @@ class _Locate:
                                   descent=(UFLP_FSTALL, UFLP_CAP), sites=n, stats=fb)
 
         def kicker():   # the kick move: from the run's best, kicks and descents, alternated by work with the weighted walk
-            h, hw = new_walk(3), new_walk(5)
+            h, hw = new_walk(SPECIAL_STREAMS + 3), new_walk(SPECIAL_STREAMS + 5)
             owns.append(np.inf)
             i, ref, S = len(owns) - 1, [np.inf, np.inf, 0], np.zeros(n, dtype=np.int64)   # the walk's best, its least, the work then
             rng_w = np.random.default_rng([int(seed), 5])
@@ -1192,8 +1194,8 @@ def cflp(open_costs, capacities, demands, costs, *, single_source: bool = True, 
 
     live = _Live(deadline)
 
-    def opened(k):
-        h = new(k)
+    def opened(q):   # a special lane's walk, of stream SPECIAL_STREAMS + q
+        h = new(SPECIAL_STREAMS + q)
         if not ss:
             _lib.uhps_cflms_random(h)
         L("capon")(h, 1)
@@ -1238,7 +1240,7 @@ def cflp(open_costs, capacities, demands, costs, *, single_source: bool = True, 
                               descent=(CFLP_STALL, CFLP_CAP))
 
     def relaxer():   # the multi-source walk's best open set, its flows rounded (each customer to its largest), descended single-source
-        hm = ms(11)
+        hm = ms(SPECIAL_STREAMS + 11)
         _lib.uhps_cflms_random(hm); hms.append(hm); _lib.uhps_cflms_capon(hm, 1)
         h, i = opened(13)
         st = dict(open=None, bx=None, be=np.inf)
@@ -1271,8 +1273,8 @@ def cflp(open_costs, capacities, demands, costs, *, single_source: bool = True, 
     def diver():   # dives from the kept facilities' LP prices, each made a state; its cost the next dives' target
         hl = _lib.uhps_cflg_new(n, m, f, s, d, C)
         _lib.uhps_cflg_deadline(hl, deadline)
-        hm = ms(23)
-        hc = new(29) if ss else None
+        hm = ms(SPECIAL_STREAMS + 23)
+        hc = new(SPECIAL_STREAMS + 29) if ss else None
         gone.append(lambda: (_lib.uhps_cflg_free(hl), _lib.uhps_cflms_free(hm), hc is not None and _lib.uhps_cflp_free(hc)))
         _lib.uhps_cflg_capon(hl, 1); _lib.uhps_cflms_capon(hm, 1)
         if hc is not None: _lib.uhps_cflp_capon(hc, 1)
