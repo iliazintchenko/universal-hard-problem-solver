@@ -10,6 +10,23 @@ struct MpGap {
     int *pc, *pw, *pa, *pl;   // the penalty descent: costs and weights c[j na + i] (weight -1: no variable), its point and loads
 };
 
+// The dives' knapsack tables (complete job-agent tables): agent i's runs to the lesser of its capacity and the total
+// weight of the jobs that fit it, cap_i; the largest into *cmax. Returns nj sum_i (cap_i + 1), the cells of one
+// subgradient iteration where every job is priced in.
+#define DV_ROOM 4   // the dives run only where those cells are at most 1 / DV_ROOM of the run
+#define DV_BITS 4294967296.0   // and the table of taken bits, nj (cmax + 1) bits, at most this many
+static double dv_cells(const MpGap *g, int *cmax) {
+    double cells = 0; *cmax = 0;
+    for (size_t i = 0; i < g->na; i++) {
+        long sw = 0;
+        for (size_t j = 0; j < g->nj; j++) { long w = (long)g->acoef[g->jag[j * g->na + i]]; if (w <= g->lcap[i]) sw += w; }
+        int cap = sw < g->lcap[i] ? (int)sw : g->lcap[i];
+        if (cap > *cmax) *cmax = cap;
+        cells += (double)g->nj * (cap + 1.0);
+    }
+    return cells;
+}
+
 // SK: on assignment structure, the exchange of jobs j and k: their variables at 1 ua = (j, A) and ub = (k, B), A != B,
 // and va = (j, B), vb = (k, A). Each job keeps its best partner; a call rescans only the pairs whose rows were touched
 // since the last call. The gain, the feasibility of both agents and ties to the oldest of the four variables.
@@ -40,6 +57,10 @@ static void mp_sk_build(MpS *s) {
     g->lcap = malloc(g->na * sizeof(int));
     g->lbest = -INFINITY; g->prices = malloc(g->nj * sizeof(double));
     for (size_t a = 0; a < g->na; a++) g->lcap[a] = (int)floor(s->cst[g->arow[a]] + 1e-9);
+    if (!g->dk_done) {   // knapsacks too large for the run or for memory: no dives
+        int cmax; double cells = dv_cells(g, &cmax);
+        if (cells > (double)s->end / DV_ROOM || (double)g->nj * (cmax + 1.0) > DV_BITS) g->dk_done = 1;
+    }
 }
 static void gap_free(MpS *s) {
     MpGap *g = s->gap; if (!g) return;
@@ -212,13 +233,16 @@ typedef struct {
     double *dp, *r; int *w, *idx, *x; uint64_t *take;
     int ring_n; unsigned char *ring; long rcount;   // ring[(t % ring_n) m n + i n + j]: agent i's packing at iteration t
     uint64_t work, limit, itc;   // its count, the count at which its subgradients and repair stop, a subgradient iteration's count
+    MpS *s;   // the walk's handle: its CPU deadline (mp_past), read before each agent's knapsack
 } MpDv;
-// agent i's knapsack over the open jobs with prices pi: its value; the jobs it may take in idx[0..*kk), chosen where x = 1
+// agent i's knapsack over the open jobs with prices pi: its value; the jobs it may take in idx[0..*kk), chosen where x = 1.
+// Each job taken lowers the value, so at a capacity of the jobs' total weight or more every job is taken: the table runs
+// to the lesser of the two (cmax at most), its value and choice those at b[i].
 static double dv_price(MpDv *D, int i, const double *pi, const unsigned char *open, int *kk) {
-    int k = 0, n = D->n;
+    int k = 0, n = D->n; long sw = 0;
     for (int j = 0; j < n; j++) { if (!open[j]) continue; double rr = D->c[i * n + j] - pi[j];
-        if (rr < 0 && D->a[i * n + j] <= D->b[i]) { D->r[k] = rr; D->w[k] = D->a[i * n + j]; D->idx[k++] = j; } }
-    int cap = D->b[i], words = cap / 64 + 1;
+        if (rr < 0 && D->a[i * n + j] <= D->b[i]) { D->r[k] = rr; D->w[k] = D->a[i * n + j]; D->idx[k++] = j; sw += D->a[i * n + j]; } }
+    int cap = sw < D->b[i] ? (int)sw : D->b[i], words = cap / 64 + 1;
     memset(D->dp, 0, (cap + 1L) * sizeof(double));
     for (int q = 0; q < k; q++) knap_row(D->dp, D->dp, cap, D->w[q], D->r[q], KNAP_MIN, 0, D->take + (long)q * words);
     for (int q = k - 1, c = cap; q >= 0; q--) {
@@ -239,7 +263,10 @@ static double dv_subgrad(MpDv *D, double *pi, const unsigned char *open, const u
         double L = 0; for (int j = 0; j < n; j++) { g[j] = 0; if (open[j]) { L += pi[j]; g[j] = 1; } }
         unsigned char *rr = D->ring_n ? D->ring + (size_t)(D->rcount % D->ring_n) * m * n : NULL; if (rr) memset(rr, 0, (size_t)m * n);
         D->work += 3 * (uint64_t)n + (rr ? (uint64_t)m * n : 0);
-        for (int i = 0; i < m; i++) { if (!aopen[i]) continue; int k; L += dv_price(D, i, pi, open, &k); for (int q = 0; q < k; q++) if (D->x[q]) { g[D->idx[q]] -= 1; if (rr) rr[(size_t)i * n + D->idx[q]] = 1; } }
+        int cut = 0;
+        for (int i = 0; i < m; i++) { if (!aopen[i]) continue; if (mp_past(D->s)) { cut = 1; break; }
+            int k; L += dv_price(D, i, pi, open, &k); for (int q = 0; q < k; q++) if (D->x[q]) { g[D->idx[q]] -= 1; if (rr) rr[(size_t)i * n + D->idx[q]] = 1; } }
+        if (cut) break;   // past the CPU deadline: the iteration's sum is no bound, dropped
         if (rr) D->rcount++;
         it++; D->itc = D->work - w0;
         if (L > best + 1e-9) { best = L; since = 0; memcpy(bestpi, pi, sizeof(double) * n); } else if (++since >= 20) { lambda /= 2; since = 0; }
@@ -282,14 +309,16 @@ static long dv_dive(MpDv *D, const double *pi0, double U, int *asg, int *feas) {
     unsigned char *open = malloc(n), *aopen = malloc(m); memset(open, 1, n); memset(aopen, 1, m);
     int *load = calloc(m, sizeof(int)); long fixedcost = 0;
     for (int j = 0; j < n; j++) asg[j] = -1;
-    for (int step = 0; step < m; step++) {
+    for (int step = 0; step < m && !mp_past(D->s); step++) {   // past the CPU deadline the rest are leftover jobs
         int bi = -1; double bv = INFINITY; const unsigned char *pk = NULL;
         dv_pool(D, pi, open, aopen, &bi, &pk);
         if (bi >= 0) {   // the pool's packing
             for (int j = 0; j < n; j++) if (pk[j]) { asg[j] = bi; open[j] = 0; load[bi] += a[bi * n + j]; fixedcost += c[bi * n + j]; }
             D->work += n;
         } else {   // none: the agent whose priced knapsack is lowest
-            for (int i = 0; i < m; i++) { if (!aopen[i]) continue; int k; double v = dv_price(D, i, pi, open, &k); if (v < bv) { bv = v; bi = i; } }
+            for (int i = 0; i < m; i++) { if (!aopen[i]) continue; if (mp_past(D->s)) { bi = -1; break; }
+                int k; double v = dv_price(D, i, pi, open, &k); if (v < bv) { bv = v; bi = i; } }
+            if (bi < 0) break;
             int k; dv_price(D, bi, pi, open, &k);
             for (int q = 0; q < k; q++) if (D->x[q]) { int j = D->idx[q]; asg[j] = bi; open[j] = 0; load[bi] += a[bi * n + j]; fixedcost += c[bi * n + j]; }
         }
@@ -308,7 +337,7 @@ static long dv_dive(MpDv *D, const double *pi0, double U, int *asg, int *feas) {
     }
     // the repair: while an agent is over capacity, the shift or exchange that most reduces the total overflow per unit
     // of added cost
-    for (long pass = 0; pass < 10L * n && D->work < D->limit; pass++) {
+    for (long pass = 0; pass < 10L * n && D->work < D->limit && !mp_past(D->s); pass++) {
         int over = 0; for (int i = 0; i < m; i++) if (load[i] > b[i]) over = 1;
         D->work += m;
         if (!over) break;
@@ -366,12 +395,12 @@ static void mp_dives(MpS *s) {
     mp_bx(s);
     MpGap *g = s->gap; size_t nj = g->nj, na = g->na;
     MpDv D; memset(&D, 0, sizeof D);
-    D.m = (int)na; D.n = (int)nj; D.b = g->lcap;
+    D.m = (int)na; D.n = (int)nj; D.b = g->lcap; D.s = s;
     D.c = malloc(sizeof(int) * na * nj); D.a = malloc(sizeof(int) * na * nj);
     int *asg = malloc(sizeof(int) * nj), *bestasg = malloc(sizeof(int) * nj);
     for (size_t i = 0; i < na; i++) for (size_t j = 0; j < nj; j++) { size_t v = g->jag[j * na + i]; D.c[i * nj + j] = (int)s->cost[v]; D.a[i * nj + j] = (int)g->acoef[v]; }
     s->work += na * nj;
-    for (size_t i = 0; i < na; i++) if (D.b[i] > D.cmax) D.cmax = D.b[i];
+    dv_cells(g, &D.cmax);
     D.dp = malloc(sizeof(double) * (D.cmax + 1)); D.r = malloc(sizeof(double) * nj); D.w = malloc(sizeof(int) * nj); D.idx = malloc(sizeof(int) * nj);
     D.x = malloc(sizeof(int) * nj); D.take = malloc(nj * (D.cmax / 64 + 1) * sizeof *D.take); D.ring = malloc((size_t)200 * na * nj);
     double U0 = s->best_obj; uint64_t last = 0, half = mp_end(s) / 2; long best = -1; int k;
@@ -981,7 +1010,12 @@ int64_t uhps_mip01_prices(void *h, double end) {
         value += (int64_t)(g->prices[j] * unit);
     }
     for (size_t a = 0; a < g->na; a++) {
-        int b = g->lcap[a];
+        int b = g->lcap[a]; long sw = 0;   // the table to the lesser of the capacity and the candidates' total weight (dv_price)
+        for (size_t j = 0; j < g->nj; j++) {
+            size_t k = g->jag[j * g->na + a]; int w = (int)g->acoef[k];
+            if ((int64_t)s->cost[k] * unit - (int64_t)(g->prices[j] * unit) < 0 && w <= b) sw += w;
+        }
+        if (sw < b) b = (int)sw;
         int64_t *dp = calloc((size_t)b + 1, sizeof(*dp));
         for (size_t j = 0; j < g->nj; j++) {
             size_t k = g->jag[j * g->na + a];
