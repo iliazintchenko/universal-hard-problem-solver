@@ -1845,11 +1845,23 @@ static void level1(Hyp *H, HG **lv, int **maps, int l, St *s, double end) {
     if (H->flow && !(end && cpu_now() > end)) flows(H, s);
 }
 
+// whether partitions a and b of n vertices into k blocks are the same up to the names of the blocks
+static int hp_same(const int *a, const int *b, int n, int k) {
+    int to[64], from[64];   // a's block to b's, b's to a's
+    for (int c = 0; c < k; c++) to[c] = from[c] = -1;
+    for (int v = 0; v < n; v++) {
+        int x = a[v], y = b[v];
+        if (to[x] < 0 && from[y] < 0) { to[x] = y; from[y] = x; }
+        else if (to[x] != y) return 0;
+    }
+    return 1;
+}
+
 // a beam at k <= HP_BEAMK from the coarsest's partition in *s (made in tip seconds): the levels down to 1 taken one at
 // a time by up to HP_BEAM partitions while HP_BEAMM times every one's next level and one's rest of the levels, at the
 // largest time per pin measured on this level, ends before end and before the finest's flow round (HP_BEAMF times the
 // last pair's time per pin by the finest's pins); more partitions join at the first level only; after each level a
-// partition equal to a lower one (blocks swapped or not) is dropped, then the worst until that fits. The lowest is
+// partition equal to a lower one up to the blocks' names (hp_same) is dropped, then the worst until that fits. The lowest is
 // left in *s; returns its level.
 static int beam(Hyp *H, HG **lv, int **maps, int L, St *s, double tip, double end) {
     int n = 1, l = L - 1, *part = malloc(sizeof(int) * lv[L]->n);
@@ -1881,11 +1893,7 @@ static int beam(Hyp *H, HG **lv, int **maps, int L, St *s, double tip, double en
             for (int j = i; j > 0 && inc_better(st_rank(b + j), st_rank(b + j - 1), 0); j--) { St x = b[j]; b[j] = b[j - 1]; b[j - 1] = x; }
         for (int i = n - 1; i > 0; i--) {
             int d = 0;
-            for (int j = 0; j < i && !d; j++) {
-                int eq = 1, sw = 1;
-                for (int v = 0; v < lv[l]->n && (eq || sw); v++) { eq &= b[i].part[v] == b[j].part[v]; sw &= b[i].part[v] != b[j].part[v]; }
-                d = eq || sw;
-            }
+            for (int j = 0; j < i && !d; j++) d = hp_same(b[i].part, b[j].part, lv[l]->n, H->k);
             if (d) { st_free(b + i); for (int j = i; j < n - 1; j++) b[j] = b[j + 1]; n--; }
         }
         while (n > 1 && !(l > 1 && cpu_now() + HP_BEAMM * r * (n * nx + rx) <= lim)) st_free(b + --n);
