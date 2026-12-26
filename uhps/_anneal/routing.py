@@ -2120,7 +2120,7 @@ class _Lrp:
         b = int(np.argmax(p.plen))
         L = cost - self.O[sorted({d for d, _ in routes})].sum()
         if L < p.plen[b]:
-            p._put(b, t, L)
+            p._put(b, t, L, fresh=True)
 
     def exact(self, routes):   # the routes' cost as the kernel prices it
         L = sum(self.dist(np.array([d] + r), np.array(r + [d])).sum() for d, r in routes)
