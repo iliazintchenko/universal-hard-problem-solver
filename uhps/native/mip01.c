@@ -759,7 +759,6 @@ static int mp_pair_lift(MpS *s) {
                 if (ok) { bg = gain; bu = u; bv = v; bage = age; }
             }
         }
-        s->work += s->cb[e + 1] - s->cb[e];
     }
     if (bu == SIZE_MAX) return 0;
     mp_apply(s, bu, -1.0); mp_apply(s, bv, +1.0);
