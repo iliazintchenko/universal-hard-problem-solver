@@ -257,7 +257,6 @@ int uhps_cwalk_take(void *p, const int32_t *x) {
 // slice or take makes no step whose most work would pass the run's end (common.c's cap).
 #define SW_JUMPS 100
 #define SW_TABU 7
-#define SW_TICK 256
 
 typedef struct {
     int V, nc, n0, n1, nbest, maxu, tt, building;
@@ -270,7 +269,7 @@ typedef struct {
     uint8_t *previous;   // membership at the previous perturbation
     int64_t *stamp, *tabu, cw, bw, wlocal, total;
     uint64_t rng, work, step;
-    double cpu_end;   // the process CPU at which a slice stops (0: none), read every SW_TICK steps
+    WorkClock clock;   // the process CPU at which a slice stops (0: none)
 } SWalk;
 
 static void sw_unset(SWalk *R, int v) {   // v out of S0 or S1
@@ -447,7 +446,7 @@ void uhps_sccw_close(void *p) {
 }
 
 uint64_t uhps_sccw_counted(void *p) { return ((SWalk *)p)->work; }
-void uhps_sccw_deadline(void *p, double cpu_end) { ((SWalk *)p)->cpu_end = cpu_end; }
+void uhps_sccw_deadline(void *p, double cpu_end) { ((SWalk *)p)->clock.end = cpu_end; }
 
 // steps until `left` more work is counted or the deadline (uhps_sccw_deadline), none whose most work would pass the
 // run's end; returns the best clique's cost (total weight less its weight)
@@ -456,10 +455,8 @@ int64_t uhps_sccw_slice(void *p, uint64_t left) {
     uint64_t end = R->work + left;
     const uint64_t w0 = R->work;
     const long cend = cap_open((long)w0);
-    for (uint64_t i = 1; R->work < end && cap_fits((long)R->work, (long)sw_step_most(R), cend); i++) {
-        if (R->cpu_end > 0 && i % SW_TICK == 0 && cpu_now() >= R->cpu_end) break;
+    while (R->work < end && cap_fits((long)R->work, (long)sw_step_most(R), cend) && !work_late(&R->clock, R->work))
         sw_step(R);
-    }
     cap_close((long)(R->work - w0));
     return R->total - R->bw;
 }

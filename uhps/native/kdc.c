@@ -42,7 +42,6 @@
 #define KD_STALL 40000
 #define KD_DRAWS 4
 #define KD_POOL 8
-#define KD_TICK 256
 #define KD_NOISE 0.05
 #define KD_EPI 5000
 #define KD_EP 4000
@@ -61,12 +60,12 @@ typedef struct {
                                                                     // record; grew: the step the restart's record last grew
     int64_t *acc; uint64_t *at;   // with a growing budget, each vertex's subscore: acc at step at (its rate fixed since)
     uint32_t *freq;   // with a growing budget, each vertex's moves
-    double cpu_end;   // process CPU seconds at which a slice ends (read every KD_TICK steps); 0: none
+    WorkClock clock;   // process CPU seconds at which a slice ends (0: none)
     long cend; int capped;   // the slice's end (cap_open; LONG_MAX outside a slice); a step refused in this slice
     int greedy;   // the sets serve the reductions' greedy growth (uhps_kd_reduce), which needs only a best addition
 } KDC;
 
-static int kd_fits(void *p, int64_t cost) { KDC *R = p; return cap_try(R->work, cost, R->cend, &R->capped); }
+static int kd_fits(void *p, int64_t cost) { KDC *R = p; return cap_try_clock(&R->clock, R->work, cost, R->cend, &R->capped); }
 
 // the subscore: each step since it last moved, a vertex outside S gains its neighbours in S and a
 // member loses the largest degree less its neighbours outside S; kept lazily while the budget is wide, brought up to
@@ -251,7 +250,7 @@ void uhps_kd_close(void *p) {
 
 uint64_t uhps_kd_work(void *p) { return ((KDC *)p)->work; }
 
-void uhps_kd_deadline(void *p, double cpu_end) { ((KDC *)p)->cpu_end = cpu_end; }
+void uhps_kd_deadline(void *p, double cpu_end) { ((KDC *)p)->clock.end = cpu_end; }
 
 // steps until `left` more work is counted or the deadline (uhps_kd_deadline), none past the run's end (common.c's cap:
 // once refused, the slice ends); returns V less the best set's size
@@ -261,7 +260,6 @@ int64_t uhps_kd_slice(void *p, uint64_t left) {
     R->cend = cap_open((long)R->work); R->capped = 0;
     int t = R->g.bits ? 1 : 9;   // the work of a pair's test
     while (R->work < end && !R->capped && R->g.nbest < R->upper) {
-        if (R->cpu_end > 0 && R->step % KD_TICK == KD_TICK - 1 && cpu_now() >= R->cpu_end) break;
         R->step++;
         if (R->wide ? R->step - R->grew > KD_EP
             : R->step - R->last > R->stall || (R->grow && R->g.nc > R->g.nbest && R->step - R->above > KD_EPI && R->step - R->last > KD_EPI))
