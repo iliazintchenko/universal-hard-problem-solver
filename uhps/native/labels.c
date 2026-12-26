@@ -316,9 +316,9 @@ HEAP_GROW(lab_, lab_item, long, a.d < b.d, 2 * *cap + 16, 0)
 
 // Chains on pairs of values (no factors): for every two values with a coupling between them, a best-prefix chain over
 // the variables at the smaller one and those at the larger coupled to them: each step moves the free one with the
-// lowest dE among the two values and one unused value, uphill too, and locks it; after stall steps without a new lowest
-// energy (or none free) it is rolled back to its lowest prefix, and repeated while that lowers the energy (at most
-// passes chains a pair). x, cnt in place; E_io the energy, updated. With cpu_end > 0 no pair starts once the process
+// lowest dE among the two values and one unused value (the last emptied), uphill too, and locks it; after stall steps
+// without a new lowest energy (or none free) it is rolled back to its lowest prefix, and repeated while that lowers the
+// energy (at most passes chains a pair). x, cnt in place; E_io the energy, updated. With cpu_end > 0 no pair starts once the process
 // CPU reaches it (read every 256 pairs); with most > 0 a chain ends (rolled back to its lowest prefix) once the steps
 // reach most, and no chain follows. Returns the steps.
 static int lab_cmp_long(const void *a, const void *b) { long u = *(const long *)a, v = *(const long *)b; return (u > v) - (u < v); }
@@ -346,13 +346,15 @@ long uhps_labels_pairs(int n, const int *ptr, const int *idx, const double *w, i
     long hcap = 1024, hlen = 0, steps = 0;
     lab_item *heap = malloc(sizeof(lab_item) * hcap);
     double E = *E_io;
+    RedList empty = {0};   // values emptied, the latest on top (lazy: a value held again is popped when met)
+    for (int v = q - 1; v >= 0; v--) if (cnt[v] == 0) red_append(&empty, v);
     int fresh = -1;
-    for (int v = 0; v < q; v++) if (cnt[v] == 0) { fresh = v; break; }
     for (long p = 0; p < npairs && !(most > 0 && steps >= most); p++) {
         if (cpu_end > 0 && !(p & 255) && cpu_now() >= cpu_end) break;
         const int A = (int)(pairs[p] / q), B = (int)(pairs[p] % q);
         if (cnt[A] == 0 || cnt[B] == 0) continue;
-        if (fresh >= 0 && cnt[fresh] != 0) { fresh = -1; for (int v = 0; v < q; v++) if (cnt[v] == 0) { fresh = v; break; } }
+        while (empty.len && cnt[empty.a[empty.len - 1]] != 0) empty.len--;
+        fresh = empty.len ? empty.a[empty.len - 1] : -1;
         const int S = cnt[A] <= cnt[B] ? A : B, L = S == A ? B : A;   // the smaller value whole, the larger's border
         int m = 0;
         for (int i = start[S]; i < start[S + 1]; i++) if (x[mem[i]] == S) { region[m++] = mem[i]; in[mem[i]] = p; }
@@ -389,6 +391,7 @@ long uhps_labels_pairs(int n, const int *ptr, const int *idx, const double *w, i
                 if (locked[r] || it.ver != ver[r]) continue;
                 const int a = x[r], b = to[r];
                 x[r] = b; cnt[a]--; cnt[b]++;
+                if (cnt[a] == 0) red_append(&empty, a);
                 E += it.d; locked[r] = 1; logr[len] = r; loga[len] = a; len++; steps++;
                 if (E < low - 1e-9 * (1.0 + fabs(low))) { low = E; keep = len; idle = 0; } else idle++;
                 for (int e = ptr[r]; e < ptr[r + 1]; e++) {
@@ -401,7 +404,8 @@ long uhps_labels_pairs(int n, const int *ptr, const int *idx, const double *w, i
             }
             for (int i = len - 1; i >= keep; i--) {
                 const int r = logr[i];
-                cnt[x[r]]--; x[r] = loga[i]; cnt[loga[i]]++;
+                if (--cnt[x[r]] == 0) red_append(&empty, x[r]);
+                x[r] = loga[i]; cnt[loga[i]]++;
             }
             for (int i = 0; i < len; i++) locked[logr[i]] = 0;
             E = low;
@@ -412,7 +416,7 @@ long uhps_labels_pairs(int n, const int *ptr, const int *idx, const double *w, i
     }
     *E_io = E;
     free(pairs); free(start); free(mem); free(fill); free(region); free(to); free(ver); free(logr); free(loga); free(in);
-    free(locked); free(heap);
+    free(locked); free(heap); free(empty.a);
     return steps;
 }
 
