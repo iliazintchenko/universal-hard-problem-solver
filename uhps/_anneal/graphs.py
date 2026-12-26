@@ -920,8 +920,6 @@ def _cover_pool(V, eu, ev, num_steps, seed, target, books=None, vw=None, until=0
         sw = _lib.uhps_cover_step(V, E, int(greedy.sum()))
         _report(per=sw)
         budget, spent = min(2**62, int(num_steps) * sw), 0
-        if vw is not None:
-            spent = _lib.uhps_wcover_opening(V, E)
         B = budget
     while 2 * P <= COVER_POOL_MAX and B // (4 * P) >= COVER_POOL_LEAF * V:   # the fit
         P *= 2
@@ -933,10 +931,10 @@ def _cover_pool(V, eu, ev, num_steps, seed, target, books=None, vw=None, until=0
     seeded = [m[0] for m in level]
     if vw is None:
         comb, combine, counted, close = _lib.uhps_combine_open(V, E, eu, ev), _lib.uhps_combine, _lib.uhps_combine_counted, _lib.uhps_combine_close
-        spent += counted(comb)
     else:
         comb, combine, counted, close = _lib.uhps_wcombine_open(V, E, eu, ev), \
             (lambda h, a, b, c: _lib.uhps_wcombine(h, a, b, vw, c)), _lib.uhps_wcombine_counted, _lib.uhps_wcombine_close
+    spent += counted(comb)   # the crossover's opening
     try:
         child, j, merged = np.empty(V, dtype=np.int32), 0, []
         while len(level) > 1 and len(level) % 2 == 0 and not reached():
