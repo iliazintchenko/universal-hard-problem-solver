@@ -435,8 +435,9 @@ done:
     return total;
 }
 
-// Vary the coarsest size to sample different boundaries. Every fourth trial coarsens within
-// the best blocks and refines by flows as well as FM. Stop after idle trials without improvement.
+// Vary the coarsest size to sample different boundaries. Every fourth trial, once there is a best, coarsens within
+// the best blocks and refines by flows as well as FM. Stop after idle trials without improvement (a trial whose
+// levels stall counts as one) or at end.
 // Only a completed, balanced trial can replace best. Return -1 if no trial finished. k must be 4, 8 or 16.
 long uhps_partition(int n, int k, int *ptr, int *col, int *weight, int *best, uint64_t seed, double end, int idle) {
     if (k < 4 || k > GP_K || (k & (k - 1))) abort();
@@ -449,7 +450,7 @@ long uhps_partition(int n, int k, int *ptr, int *col, int *weight, int *best, ui
     if (base) lv[1] = gp_merge(lv[0], groups);
     for (int t = 0, last = 0; t - last <= idle && cpu_now() < end; t++) {
         int goal = k * (24 + rng_below(&seed, 49));
-        int vee = t % 4 == 3, depth = base;
+        int vee = t % 4 == 3 && low < LONG_MAX, depth = base;   // a V-trial needs a best
         if (vee) {
             if (base) for (int i = 0; i < n; i++) lv[1].x[lv[0].map[i]] = best[i];
             else memcpy(x, best, n * sizeof(int));
@@ -471,7 +472,8 @@ long uhps_partition(int n, int k, int *ptr, int *col, int *weight, int *best, ui
             }
         }
         for (int l = base + 1; l <= depth; l++) gp_free(lv[l]);
-        if (cpu_now() >= end || cut == LONG_MAX) break;
+        if (cpu_now() >= end) break;
+        if (cut == LONG_MAX) continue;   // its levels stalled above 4 goal: an idle trial
         if (cut < low * 1.03) cut -= transfers(n, k, ptr, col, weight, x, &seed, end);
         if (cut < low) { low = cut; last = t; memcpy(best, x, n * sizeof(int)); }
     }
