@@ -123,7 +123,7 @@ class _Spins:
             return sliced(b0, b1, flips)
 
         def sliced(b0, b1, flips):
-            lows, args, gumbel = _anneal_args(energy_c, s, rng, noise, self.lam, self.tenure, regional=False)
+            lows, args, _ = _anneal_args(energy_c, s, rng, noise, self.lam, self.tenure, regional=False)
             if self.sparse:
                 if counted:   # no flip, computation or rejection past what is left of the run (common.c's cap)
                     left = _lib.uhps_cap_get()
@@ -135,7 +135,7 @@ class _Spins:
                     charged[0] -= flips - _lib.uhps_sparse_done()
                     _lib.uhps_cap_refuse()
             else:
-                first = int(np.argmax(4.0 * b0 * s.astype(np.float64) * phi + gumbel))
+                first = int(np.argmax(4.0 * b0 * s.astype(np.float64) * phi + noise[:n]))
                 _lib.uhps_anneal_spin(self.couplings, phi, s, noise, n, flips, b0, b1, first, *args,
                                       aspire is not None, 0.0 if aspire is None else aspire())
             return lows.best()
