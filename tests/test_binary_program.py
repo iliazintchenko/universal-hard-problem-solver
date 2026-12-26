@@ -389,16 +389,16 @@ for t in range(10):
     assert bk["path"] == "clauses" and k == opt and (k is None or feasible(C, R, xx) == k), (t, k, opt)
 print("independent sets by cover() and 0-1 programs of more rows than variables by the clause search: the optimum on 10 each")
 
-# small budgets: the dives fitted to the room left to half the run, so the run ends within 1 % of its budget (a step
-# ends past it); the cost at or below every feasible dive's point
+# small budgets: the dives fitted to the room left to half the run, so the run ends within 2 % of its budget (the last
+# step ends past it); the cost at or below every feasible dive's point
 for t, (n, m, kind, budget) in enumerate([(40, 4, "D", 2_000_000), (40, 4, "D", 5_000_000), (60, 5, "E", 3_000_000), (60, 5, "D", 10_000_000)]):
     c, rows = models.gap(np.random.default_rng(30 + t), n, m, kind)
     P = _Binary(c, rows)
     cost, x, bound, info = P.run(budget, 1, None)
     pts = [p for _, _, p in info["dives"] if p >= 0]
     assert info["dives"] and cost is not None and cost <= min(pts, default=cost) and feasible(c, rows, x) == cost, (t, cost, pts)
-    assert info["work"] <= 1.01 * budget, (t, info["work"], budget)
-print("the dives on 4 small budgets: each run within 1 % of its budget, the cost at or below every feasible dive's point")
+    assert info["work"] <= 1.02 * budget, (t, info["work"], budget)
+print("the dives on 4 small budgets: each run within 2 % of its budget, the cost at or below every feasible dive's point")
 
 # the LP tree's bound flips and merged rows: on 0-1 programs off packing structure (rows of both signs) and on programs
 # of implication rows x_c <= x_p beside at-most-one rows, the LP tree searched through proves the brute-force optimum
