@@ -2630,8 +2630,8 @@ class _Irp:
                 t = int(rng.integers(H))   # day) not visited then, each at its cheapest option with that day
                 on = [s for s in range(H) if s != t and old >> s & 1]
                 if on and u < IRP_GROUP * IRP_SHIFT:
-                    s = on[int(rng.integers(len(on)))]   # a route shift samples the LP on source day zero
-                    group = [j for j in self.R[s][self.where[i][s]] if not self.mask[j] >> t & 1
+                    src = on[int(rng.integers(len(on)))]   # the day the route is shifted from
+                    group = [j for j in self.R[src][self.where[i][src]] if not self.mask[j] >> t & 1
                              and any(o >> t & 1 for o in sets[j])]
                 else:
                     group = [j for j in near_c[i] if not self.mask[j] >> t & 1
