@@ -588,6 +588,9 @@ static long bp2_small(Bp2 *B, int m, int two, long cost) {
     int *u = B->uq;
     // A jump to the bound has more omitted items and more ways to reassign them.
     int nodes = B->shot ? 2048 : 512;
+    // A search the run's end refuses is not started. The count can pass the node budget by the calls already
+    // pending when it runs out, so the work is checked again after the search.
+    if (!perm_fits(&B->P, m * m + nodes)) return cost;
     Bp2Small s = {.n = m, .left = nodes, .best = cost, .cap = {B->W, B->H}};
     for (int i = 0; i < m; i++) {
         int t = u[i];
