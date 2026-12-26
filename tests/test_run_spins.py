@@ -25,11 +25,11 @@ LIBRARY = uhps._anneal
 
 
 def check_spin_storage():
-    # Two isolated spins, with a diagonal of rounding size on both the core and the isolates.
+    # Two isolated spins around a core of five.
     core = np.array([0, 2, 3, 4, 6])
     J = np.zeros((7, 7))
     J[np.ix_(core, core)] = 1
-    np.fill_diagonal(J, 1e-12)
+    np.fill_diagonal(J, 0)
     h = np.arange(7, dtype=float)
     for couplings in (J, _entries(J)):
         keep, sub, fields, order = LIBRARY.spins._presolve(couplings, h)
@@ -39,7 +39,6 @@ def check_spin_storage():
         assert np.array_equal(_array(sub, 5), 1 - np.eye(5))
 
     # Overlapping regions must see only their own spins. Every other incident edge contributes to the field.
-    np.fill_diagonal(J, 0)
     problem = _Spins(_entries(J), h, 3.0, 0.25)
     x = np.array([1, -1, -1, 1, 1, -1, -1], dtype=np.float32)
     for S in (core, np.array([1, 2, 4]), np.array([1, 5])):

@@ -674,14 +674,11 @@ def _presolve(couplings, fields):
     neighbours and couplings then)."""
     n = len(fields)
     sparse = isinstance(couplings, tuple)
-    if sparse:   # a diagonal entry (validate() lets one of rounding size through) is no neighbour
+    if sparse:
         row, col, val = couplings
-        off = row != col
-        if not off.all():
-            row, col, val = row[off], col[off], val[off]
         degree = np.bincount(row, minlength=n)
     else:
-        degree = np.count_nonzero(couplings, axis=1) - (np.diag(couplings) != 0)
+        degree = np.count_nonzero(couplings, axis=1)
     queue = np.flatnonzero((degree <= 2) | ((degree == 3) & (fields == 0.0))).tolist()
     if not queue:
         return None
@@ -692,7 +689,6 @@ def _presolve(couplings, fields):
             sub = at[row], at[col], val
         else:
             sub = couplings[np.ix_(keep, keep)]
-            np.fill_diagonal(sub, 0.0)
         return keep, sub, fields[keep], [(v, float(fields[v]), []) for v in reversed(queue)]
     if sparse:
         adj = [{} for _ in range(n)]
@@ -783,14 +779,13 @@ def _presolve(couplings, fields):
 
 
 class _DenseRows:
-    """_presolve()'s neighbours on a dense array, a copy of the couplings (its diagonal cleared) that the eliminations
+    """_presolve()'s neighbours on a dense array, a copy of the couplings that the eliminations
     update in place; adj[v] reads and writes row v (and only it) as a dict of v's neighbours would: its nonzero entries,
     those of the input by ascending column and then those made since in the order they were made, as the dicts built
     from the input's entries keep them (the eliminations' sums read them in that order)."""
 
     def __init__(self, couplings):
         self.J = np.array(couplings, dtype=np.float64)
-        np.fill_diagonal(self.J, 0.0)
         self.deg = np.count_nonzero(self.J, axis=1).tolist()
         self.late = {}   # per row, the entries made since the input, in order
 
