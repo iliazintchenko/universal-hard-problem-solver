@@ -332,22 +332,22 @@ void uhps_anneal_swap(const double *A, const double *B, int n, int q, const int 
 }
 
 // The exchange walk at zero temperature, for dense couplings, with no table of pairs: the moves and tabu as above, each
-// step the exchange of lowest dE (uhps_anneal_swap_sep). The exchange of r at a and s at b has dE = d_r + d_s +
+// step the exchange of lowest dE (uhps_swap_cold). The exchange of r at a and s at b has dE = d_r + d_s +
 // A_rs kappa(a, b), d_r = F_r(b) - F_r(a), and A_rs kappa(a, b) is at least m(a, b), kappa(a, b) times the least
 // (kappa >= 0) or the largest coupling; by class (the variables at a, toward b) the least d's bound the lowest.
 
-static _Thread_local long sep_read;   // the entries the steps read (each class's variables, the windows' pairs, F),
+static _Thread_local long cold_read;   // the entries the steps read (each class's variables, the windows' pairs, F),
 // summed over the calls since the last read
 
-long uhps_swap_sep_read(void) { const long r = sep_read; sep_read = 0; return r; }
+long uhps_swap_cold_read(void) { const long r = cold_read; cold_read = 0; return r; }
 
 typedef struct {
     const int *pos; const double *A, *dx, *dy; const char *fx, *fy;
     long n; int ax, ay; double kappa, E, low; uint64_t *rng;
-} SepBlock;
-static int sep_tie(void *ctx, int x, int y, const TabuMove *m) { return !rng_below(((SepBlock *)ctx)->rng, m->ties); }
-static TabuPrice sep_price(void *ctx, int x, int y) {
-    SepBlock *r = ctx;
+} ColdBlock;
+static int cold_tie(void *ctx, int x, int y, const TabuMove *m) { return !rng_below(((ColdBlock *)ctx)->rng, m->ties); }
+static TabuPrice cold_price(void *ctx, int x, int y) {
+    ColdBlock *r = ctx;
     double d = r->dx[x] + r->dy[y] + r->A[r->pos[x] * r->n + r->pos[y]] * r->kappa;
     return (TabuPrice){0, d, !((r->fx[x] || r->ax) && (r->fy[y] || r->ay)), r->E + d < r->low};
 }
@@ -367,9 +367,9 @@ typedef struct {
     double *dB;                // the table's change of an exchange, by value
     char *mk;                  // the candidates' variables, for their order by variable
     uint64_t rng;
-} Sep;
+} Cold;
 
-static Sep sep_open(const double *A, const double *B, int n, int q, const int *val, const int *pos, const double *F,
+static Cold cold_open(const double *A, const double *B, int n, int q, const int *val, const int *pos, const double *F,
                     const double *arange, uint64_t seed) {
     int *at = malloc(sizeof(int) * n), *vs = malloc(sizeof(int) * (q + 1)), *lo = malloc(sizeof(int) * q),
         *hi = malloc(sizeof(int) * q);
@@ -396,7 +396,7 @@ static Sep sep_open(const double *A, const double *B, int n, int q, const int *v
             if (j > i) kix[i * h + j] = kix[j * h + i] = k++;
             if (j != i) { coff[i * h + j] = o; o += hi[i] - lo[i]; }
         }
-    return (Sep){.A = A, .F = F, .pos = pos, .n = n, .q = q, .h = h, .nb = nb, .at = at, .vs = vs, .lo = lo, .hi = hi,
+    return (Cold){.A = A, .F = F, .pos = pos, .n = n, .q = q, .h = h, .nb = nb, .at = at, .vs = vs, .lo = lo, .hi = hi,
                  .bi = bi, .bj = bj, .amin = amin, .amax = amax, .kap = kap, .mab = mab,
                  .L = malloc(sizeof(double) * (long)h * n), .lz = malloc(sizeof(double) * h * h),
                  .mx = malloc(sizeof(double) * h * h), .sv = malloc(sizeof(int) * 2L * n * h),
@@ -404,17 +404,17 @@ static Sep sep_open(const double *A, const double *B, int n, int q, const int *v
                  .dB = malloc(sizeof(double) * q), .mk = calloc(n, 1), .rng = seed | 1};
 }
 
-static void sep_close(Sep *S) {
+static void cold_close(Cold *S) {
     free(S->mk); free(S->fr); free(S->ca); free(S->kix); free(S->coff); free(S->dB); free(S->at); free(S->vs);
     free(S->lo); free(S->hi); free(S->bi); free(S->bj); free(S->kap); free(S->mab); free(S->L); free(S->lz);
     free(S->mx); free(S->sv);
 }
 
-// A step (see uhps_anneal_swap_sep): the exchange of lowest dE the tabu allows, at energy E with
+// A step (see uhps_swap_cold): the exchange of lowest dE the tabu allows, at energy E with
 // the walk's lowest low, as positions *t_out, *u_out of block *k_out. *read: the entries read in the call, *since: the
 // work since the deadline was read, both raised by the step's. Returns 0 when the step's entries would pass most (>= 0),
 // the refusal counted: no step.
-static int sep_cold_step(Sep *S, const TabuWalk *walk, double E, double low, long most, long *read, long *since,
+static int cold_step(Cold *S, const TabuWalk *walk, double E, double low, long most, long *read, long *since,
                          int *t_out, int *u_out, int *k_out) {
     const int n = S->n, q = S->q, h = S->h, nb = S->nb, *pos = S->pos, *at = S->at, *vs = S->vs, *lo = S->lo,
               *hi = S->hi, *bi = S->bi, *bj = S->bj;
@@ -489,16 +489,16 @@ static int sep_cold_step(Sep *S, const TabuWalk *walk, double E, double low, lon
             }
             cnt[c] = m;
         }
-    long cost = (long)n * h + (long)n * (h - 1) + 2L * n * q;   // the step's entries, as sep_read counts them
+    long cost = (long)n * h + (long)n * (h - 1) + 2L * n * q;   // the step's entries, as cold_read counts them
     for (int kk = 0; kk < nb; kk++) cost += (long)cnt[bi[kk] * h + bj[kk]] * cnt[bj[kk] * h + bi[kk]];
     if (most >= 0 && cost > most - *read) { cap_refused++; return 0; }   // past the call's end: not made
-    *read += cost; *since += cost; sep_read += cost;
+    *read += cost; *since += cost; cold_read += cost;
     TabuMove m = {.a = -1, .best.delta = INFINITY};
     for (int kk = 0; kk < nb; kk++) {
         int i = bi[kk], j = bj[kk], c = i * h + j, o = j * h + i;
         long x = (long)j * n, y = (long)i * n;
-        SepBlock row = {pos, S->A, L + x, L + y, fr + x, fr + y, n, ca[c], ca[o], kap[kk], E, low, &S->rng};
-        tabu_scan(&m, sv + coff[c], cnt[c], sv + coff[o], cnt[o], kk, &row, sep_price, sep_tie);
+        ColdBlock row = {pos, S->A, L + x, L + y, fr + x, fr + y, n, ca[c], ca[o], kap[kk], E, low, &S->rng};
+        tabu_scan(&m, sv + coff[c], cnt[c], sv + coff[o], cnt[o], kk, &row, cold_price, cold_tie);
     }
     if (m.a < 0) abort();   // unreachable: the pair of least d's of the block of ub passes the thresholds and the tabu
                             // (a class all tabu is read without it)
@@ -516,14 +516,14 @@ static int sep_cold_step(Sep *S, const TabuWalk *walk, double E, double low, lon
 // coupling of two different variables; until, n x q, the walk's last step at which the return of variable v to value c
 // is tabu (set when v leaves c: the step plus the tenure there; -1: none), and clock, the walk's steps before this
 // call (both in place: the tabu outlives the call); low_io, the walk's lowest (in place); most, the entries (as
-// counted in uhps_swap_sep_read) the call may read, -1 for no end: a step whose entries, known once its candidates
+// counted in uhps_swap_cold_read) the call may read, -1 for no end: a step whose entries, known once its candidates
 // are, would pass it is not made, the refusal counted (common.c's cap) and the call returns.
-void uhps_anneal_swap_sep(const double *A, const double *B, int n, int q, const int *val, int *pos, double *F,
-                         long nsteps, double *E_io, double *best_io, int *best_pos, double *late_io, int *late_pos,
-                         uint64_t seed, const int64_t *tenure, long period, const double *arange, int64_t *until,
-                         int64_t *clock, double *low_io, long most) {
+void uhps_swap_cold(const double *A, const double *B, int n, int q, const int *val, int *pos, double *F, long nsteps,
+                    double *E_io, double *best_io, int *best_pos, double *late_io, int *late_pos, uint64_t seed,
+                    const int64_t *tenure, long period, const double *arange, int64_t *until, int64_t *clock,
+                    double *low_io, long most) {
     static const int ruler[15] = {1, 2, 1, 4, 1, 2, 1, 8, 1, 2, 1, 4, 1, 2, 1};
-    Sep S = sep_open(A, B, n, q, val, pos, F, arange, seed);
+    Cold S = cold_open(A, B, n, q, val, pos, F, arange, seed);
     int *at = S.at;
     double *dB = S.dB;
     double E = *E_io;
@@ -536,7 +536,7 @@ void uhps_anneal_swap_sep(const double *A, const double *B, int n, int q, const 
         half_mark(&lows, step, E);
         const long tp = period > 0 ? walk.step % period : 0, osc = tp > 0 ? ruler[(tp - 1) * 15 / period] : 1;
         int t, u, k;
-        if (!sep_cold_step(&S, &walk, E, *low_io, most, &read, &since, &t, &u, &k)) break;
+        if (!cold_step(&S, &walk, E, *low_io, most, &read, &since, &t, &u, &k)) break;
         const int r = pos[t], s = pos[u], a = val[t], b = val[u];
         const double dE = (F[(long)r * q + b] - F[(long)r * q + a]) + (F[(long)s * q + a] - F[(long)s * q + b])
                           + A[(long)r * n + s] * S.kap[k];
@@ -560,5 +560,5 @@ void uhps_anneal_swap_sep(const double *A, const double *B, int n, int q, const 
         if (E < *low_io) *low_io = E;
     }
     *E_io = E; *late_io = half_finish(&lows, step, HALF_REPEAT); *clock = walk.step;
-    sep_close(&S);
+    cold_close(&S);
 }

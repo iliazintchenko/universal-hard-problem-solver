@@ -207,7 +207,7 @@ def _swap_search(couplings, fields, counts, table, num_steps, seed, tabu_lambda,
 
 def _swap_cold_move(problem, rng, end=None, start=None):
     """The cold move for exchanges of two values, the loop's only move: the exchange walk at zero
-    temperature (uhps_anneal_swap_sep: each step the exchange of lowest dE the tabu allows, a tabu one
+    temperature (uhps_swap_cold: each step the exchange of lowest dE the tabu allows, a tabu one
     only below the walk's lowest), its tenure SWAP_TENURE steps at each value, 0.7 of it at the
     value most variables hold, times 1, 2, 4 or 8 by the step's place in each SWAP_PERIOD steps. It runs slice after
     slice (cut) and reports the best state it passes. Work is counted in steps of the scan's kernel (problem.pairs +
@@ -247,10 +247,10 @@ def _swap_cold_move(problem, rng, end=None, start=None):
             # the entries that keep the charged work within the run's end: (carry + read) // per_step <= cap
             most = -1 if cap < 0 else max(0, (cap + 1) * per_step - carry[0] - 1)
             refused = _lib.uhps_cap_refused()
-            _lib.uhps_swap_sep_read()
-            _lib.uhps_anneal_swap_sep(A, T, n, q, val, w["pos"], w["F"], k, *lows.args, int(rng.integers(1, 2**63)),
-                                     tenure, SWAP_PERIOD, span, w["until"], w["it"], ctypes.byref(w["low"]), most)
-            read = _lib.uhps_swap_sep_read()
+            _lib.uhps_swap_cold_read()
+            _lib.uhps_swap_cold(A, T, n, q, val, w["pos"], w["F"], k, *lows.args, int(rng.integers(1, 2**63)),
+                                tenure, SWAP_PERIOD, span, w["until"], w["it"], ctypes.byref(w["low"]), most)
+            read = _lib.uhps_swap_cold_read()
             got = read + carry[0]
             rate[0] = max(1.0, read / max(1, int(w["it"][0]) - i0))
             c, carry[0] = divmod(got, per_step)

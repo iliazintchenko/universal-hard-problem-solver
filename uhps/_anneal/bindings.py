@@ -257,8 +257,8 @@ _lib.uhps_anneal_sparse_swap.argtypes = [
 ] + _swap_args[11:]
 _lib.uhps_anneal_sparse_swap.restype = None
 # the zero-temperature walk: uhps_anneal_swap's arguments without e, rs, D, noise, the beta ramp and lambda, then
-_lib.uhps_anneal_swap_sep.argtypes = (_swap_args[:4] + [_swap_args[4], _swap_args[7], _swap_args[8], _swap_args[11]]
-                                      + _swap_args[14:20] + [_swap_args[21]] + [
+_lib.uhps_swap_cold.argtypes = (_swap_args[:4] + [_swap_args[4], _swap_args[7], _swap_args[8], _swap_args[11]]
+                                + _swap_args[14:20] + [_swap_args[21]] + [
     ctypes.c_long,  # the tenure's ruler period, in steps (0: none)
     _f64,  # the least and the largest coupling
     _i64,  # n x q: the walk's last step at which each variable's return to each value is tabu (in place)
@@ -266,9 +266,9 @@ _lib.uhps_anneal_swap_sep.argtypes = (_swap_args[:4] + [_swap_args[4], _swap_arg
     ctypes.POINTER(ctypes.c_double),  # the walk's lowest energy (in place; the aspiration)
     ctypes.c_long,  # the entries the call may read (-1: no end)
 ])
-_lib.uhps_anneal_swap_sep.restype = None
-_lib.uhps_swap_sep_read.argtypes = []   # the entries the walk's steps read since the last read
-_lib.uhps_swap_sep_read.restype = ctypes.c_long
+_lib.uhps_swap_cold.restype = None
+_lib.uhps_swap_cold_read.argtypes = []   # the entries the walk's steps read since the last read
+_lib.uhps_swap_cold_read.restype = ctypes.c_long
 _lib.uhps_swap_deadline.argtypes = [ctypes.c_double]   # the walk's or level's process-CPU deadline (0: none); the
 # kernels stop at the earlier of it and the solve's (uhps_cpu_deadline)
 _lib.uhps_swap_deadline.restype = None

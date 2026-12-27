@@ -1,4 +1,4 @@
-"""The exchange kernel uhps_anneal_swap_sep (counts held, values exchanged in pairs). The cold move, on the plain run
+"""The exchange kernel uhps_swap_cold (counts held, values exchanged in pairs). The cold move, on the plain run
 (RUN_LEVELS 0): at zero temperature each step the lowest exchange the hard tabu allows, with fields, energy, tabu
 memory and lowest kept exactly; run() runs it on dense tables that are not a cut's (reaching the brute-force optimum,
 holding the counts at the least budget) and not on cut tables nor sparse scans; rounding never prunes the lowest
@@ -77,9 +77,9 @@ with patch.object(anneal, "RUN_LEVELS", 0):   # the plain run, not by levels
                             near.append(ey)
             first, late = ctypes.c_double(ec.value), ctypes.c_double()
             pf, pl = pos.copy(), np.empty(n, dtype=np.int32)
-            _lib.uhps_anneal_swap_sep(J, T, n, q, val, pos, F, 1, ctypes.byref(ec), ctypes.byref(first), pf,
-                                      ctypes.byref(late), pl, 7 + step, tenure, period, _span(J), until, clock,
-                                      ctypes.byref(low), -1)
+            _lib.uhps_swap_cold(J, T, n, q, val, pos, F, 1, ctypes.byref(ec), ctypes.byref(first), pf,
+                                ctypes.byref(late), pl, 7 + step, tenure, period, _span(J), until, clock,
+                                ctypes.byref(low), -1)
             y = np.empty(n, dtype=np.int64); y[pos] = val
             assert np.bincount(y, minlength=q).tolist() == counts.tolist(), (seed, step)
             assert abs(ec.value - (swap_energy(J, T, y) + f[np.arange(n), y].sum())) < 1e-6, (seed, step)
@@ -134,11 +134,10 @@ with patch.object(anneal, "RUN_LEVELS", 0):   # the plain run, not by levels
     until2, clock2 = np.full(4, -1, dtype=np.int64), np.zeros(1, dtype=np.int64)
     ec2, low2 = ctypes.c_double(e2), ctypes.c_double(np.inf)
     for step in range(1):
-        _lib.uhps_anneal_swap_sep(J2, T2, 2, 2, lay2.val, pos2, F2, 1, ctypes.byref(ec2),
-                                  ctypes.byref(ctypes.c_double(ec2.value)), pos2.copy(),
-                                  ctypes.byref(ctypes.c_double()), np.empty(2, dtype=np.int32), 7,
-                                  np.array([5, 5], dtype=np.int64), 0, _span(J2), until2, clock2, ctypes.byref(low2),
-                                  -1)
+        _lib.uhps_swap_cold(J2, T2, 2, 2, lay2.val, pos2, F2, 1, ctypes.byref(ec2),
+                            ctypes.byref(ctypes.c_double(ec2.value)), pos2.copy(),
+                            ctypes.byref(ctypes.c_double()), np.empty(2, dtype=np.int32), 7,
+                            np.array([5, 5], dtype=np.int64), 0, _span(J2), until2, clock2, ctypes.byref(low2), -1)
         assert clock2[0] == step + 1 and abs(ec2.value + 1.0) < 1e-12, (step, clock2[0], ec2.value)
     x2 = uhps.anneal.run(J2, f2, counts=np.array([1, 1]), table=T2, num_steps=32, seed=1, start=np.array([0, 1]))
     assert x2.tolist() == [1, 0], x2

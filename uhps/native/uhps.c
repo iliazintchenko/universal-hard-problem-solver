@@ -6,7 +6,7 @@
 //   categorical.c          categorical variables: uhps_anneal_categorical(), uhps_from_one_hot()
 //   tabu_swap.c            hard tabu exchanges over rows of partners, shared by swap.c, uflp.c and setcover_swap.c
 //   swap.c                 variables that exchange values, a fixed count per value: uhps_anneal_swap(), and at
-//                          zero temperature for dense couplings, uhps_anneal_swap_sep() (the lowest exchange a hard
+//                          zero temperature for dense couplings, uhps_swap_cold() (the lowest exchange a hard
 //                          tabu allows)
 //   sums.c                 the tree of sums the sparse kernels draw from
 //   sparse_spin.c          spins, sparse couplings: uhps_anneal_sparse_spin()
