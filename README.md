@@ -6,7 +6,7 @@ UHPS is one library for many hard optimisation problems: routing, scheduling, ti
 packing and more. It has one function per problem type (see the [solver guide](#solver-guide)), each taking the
 problem in its natural form. [How UHPS compares](#how-uhps-compares) gives its standing against the best program
 for each problem; [ideas that travel between problems](#ideas-that-travel-between-problems) shows which techniques
-built for one problem improved another.
+carried from one problem to another, and what they added there.
 
 ## Install and try it
 
@@ -515,57 +515,59 @@ reported results.
 
 ## Ideas that travel between problems
 
-UHPS is one solver, not a bundle of separate ones. A technique built for one problem class is reused by others.
-Each row is a technique that measurably improved a class it was not built for. Counts read better / level / worse
-for UHPS; percentages are gaps to the best value known or seen (lower is better).
+UHPS is one solver, not a bundle of separate ones. A technique that is state of the art in one problem class is
+reused by others. *Boost* is what the technique added to the class that reused it, measured against the same solver
+without it: how many times smaller the mean gap to the best known value became, or, where only run counts were
+recorded, runs improved per run made worse, or how many times fewer runs missed the optimum. A dash marks a class
+that had the technique from its first version, so no run without it exists to compare.
 
-| Technique | Built for | Reused by | Effect |
-|---|---|---|---|
-| One search loop: work-counted clock, effort to the moves that improve | Max-SAT | every class | base of all |
-| Penalty steered to a target share of feasible runs | routing | CVRP, GAP, knapsacks | GAP 1.49 -> 0.41 % at 10 s |
-| Coarsen, solve small, refine level by level | partitioning | communities, max-cut | ahead of Leiden 12 of 12 |
-| Weights that grow on constraints left unmet | vertex cover | Max-SAT | at parity with noSAT-MaxSAT |
-| Routes priced in both directions of travel | vehicle routing | arc routing | vs MAENS 197/23/4 runs |
-| Routes that carry their depot | vehicle routing | multi-depot VRP | +0.058 % vs UHGS +0.082 % |
-| Depot reloads inside a route | vehicle routing | multi-trip VRP | vs PyVRP +0.12 vs +1.88 % |
-| Battery charge as a load that grows with distance | multi-trip VRP | electric VRP | vs VNS-EVRP +0.328 vs +3.097 % |
-| Arrival times summed inside route segments | VRPTW | cumulative VRP | vs AVNS-LNS +0.141 vs +6.528 % |
-| Depot capacity priced as excess load | routing, location | location-routing | vs HGAMP +0.075 vs +0.278 % |
-| Delivery options priced by the routing | location-routing | inventory routing | vs HGS-IRP +0.714 vs +1.817 % |
-| Critical-block tabu search, solution pool | job shop | flexible job shop | vs CP-SAT +0.72 vs +8.39 % |
-| The schedule solved as an asymmetric tour | asymmetric TSP | no-wait flow shop | vs TMIIG 0.000 vs 0.985 % |
-| Insertion priced from cached machine tables | flow shop | total flowtime | vs EMILI 1.092 vs 1.384 % |
-| Activity lists, workers as resources | projects | multi-skill projects | vs LDEGR 0.101 vs 2.877 % |
-| Sparse insertion over a linked order | linear ordering | feedback arc set | vs flywire-mfas 0.699 vs 1.672 % |
-| Add/swap/drop walk on a pairing table | max clique | common subgraph | vs McSplit 1.10 vs 25.46 % |
-| One missing-edge budget in the clique walk | k-plex | k-defective clique | vs kDC 0.47 vs 5.64 % |
-| Constraint weights, decision version | covers, colouring | connected dominating set | vs NestedLS 0.173 vs 0.593 % |
-| Decision version with failure weights on an order | p-center, vertex cover | graph bandwidth | vs DRSA 44/7/1 runs |
-| Weights on whatever is left out or over | bin packing, exams | unrelated machines | vs LR 0.182 vs 0.249 % |
-| LP by column generation and dives | bin packing | set partitioning | vs HiGHS/SCIP 17/27/8 at 10 s, behind at 60 s |
-| The same LP and dives | set partitioning | facility location | vs HiGHS/SCIP 48/0/0 at 10 s |
-| Moves on the complement graph beside the clique walk | vertex cover | weighted clique | vs FastWClq 10/0/0 |
-| Partition crossover: cut where two orders agree as sets | tours | weighted tardiness | 1500 of 1500 runs optimal |
-| Skip moves near unchanged cities | tours | TSP with windows | vs LKH-3 23/81/0 |
-| Iterated local search beside the restarts | CVRP | multi-depot VRP | vs PyVRP 0/1/11 -> 10/1/1 |
-| The same search with vehicle types | multi-depot VRP | mixed fleet VRP | vs PyVRP 0.14 vs 0.37 % at 60 s |
-| Re-solve the loosest spins as a small problem | routing, ATSP | QUBO | vs Glover 2010: 50/44/30 -> 54/45/25 |
-| Clause-learning search on the decision form | Max-SAT | open shop | 320 of 320 runs optimal and proven |
-| Decision form on the cover exchange | p-center, cover | max-min diversity | vs Porumbel et al. 0.026 vs 3.414 % |
-| Insertion over jobs and machine separators | flow shop | machines, setups | vs Santos SA RPD -15.64 vs -11.18 |
-| Stage-by-stage decoding of one job order | flow shop, tours | hybrid flow shop | vs CP-SAT +0.747 vs +12.6 % |
-| Add/swap/drop walk with missing-edge counts | max clique | k-plex | vs kPEX/DiseMKP 124/115/0 runs |
-| Search schedule and lanes | directed FVS | undirected FVS | vs Iwata-Imanishi 0.075 vs 1.430 % |
-| Activity-list genetic search, one mode each | projects | multi-mode projects | vs npuScheduler +1.02 vs +8.17 % |
-| The same search with lags as longest paths | projects | projects with time lags | vs CP-SAT 0.069 vs 0.769 % |
-| Insert and eject, weigh what is left out | bin packing | course timetabling | vs UniTime lower on 33 of 37 runs |
-| The course timetabling search | course timetabling | exam timetabling | vs UniTime ahead on 9 of 12 sets |
-| Partial packing, rising weights | bin packing | 2D bin packing | vs packingsolver fewer bins 29 of 240, more 0 |
-| Nearest and second-nearest facility, swap tabu | location | p-median | ahead of PopStar on rw500, rw1000 |
-| Asymmetric tour moves on a path with precedence | asymmetric TSP | sequential ordering | vs LKH-3 +2.06 vs +7.07 % |
-| Path moves priced by time-window segments | sequential ordering, VRPTW | TSP with windows | vs LKH-3 20/114/6 |
-| Time windows carrying linehaul order and backhaul load | VRPTW | VRP with backhauls | vs PyVRP +0.142 vs +0.255 % |
-| Decision versions on the set-cover exchange | set cover | vertex p-center | optimum on 160 of 160 runs, pmed1-40 |
+| Technique | SOTA in | Reused by | Boost |
+|---|---|---|--:|
+| One search loop: work-counted clock, effort to the moves that improve | Max-SAT | every class | — |
+| Clause-learning search on the decision form | Max-SAT | open shop | >25× |
+| Dives and reduced-cost fixing on an LP bound | set partitioning | facility location | 25× |
+| Critical-block tabu search, solution pool | job shop | flexible job shop | >20× |
+| The same search with vehicle types | multi-depot VRP | mixed fleet VRP | 16× |
+| Skip moves near unchanged cities | tours | TSP with windows | >14× |
+| Moves on the complement graph beside the clique walk | vertex cover | weighted clique | 12× |
+| Iterated local search beside the restarts | CVRP | multi-depot VRP | 11× |
+| Coarsen, solve small, refine level by level | partitioning | max-cut, communities | 11× |
+| Penalty steered to a target share of feasible runs | routing | GAP, knapsacks | 3.6× |
+| Partition crossover: cut where two orders agree as sets | tours | weighted tardiness | >3× |
+| LP by column generation and dives | bin packing | set partitioning | 2.4× |
+| Weights on whatever is left out or over | bin packing, exams | unrelated machines | 1.6× |
+| Re-solve the loosest spins as a small problem | routing, ATSP | QUBO | 1.6× |
+| Weights that grow on constraints left unmet | vertex cover | Max-SAT | — |
+| Routes priced in both directions of travel | vehicle routing | arc routing | — |
+| Routes that carry their depot | vehicle routing | multi-depot VRP | — |
+| Depot reloads inside a route | vehicle routing | multi-trip VRP | — |
+| Battery charge as a load that grows with distance | multi-trip VRP | electric VRP | — |
+| Arrival times summed inside route segments | VRPTW | cumulative VRP | — |
+| Depot capacity priced as excess load | routing, location | location-routing | — |
+| Delivery options priced by the routing | location-routing | inventory routing | — |
+| The schedule solved as an asymmetric tour | asymmetric TSP | no-wait flow shop | — |
+| Insertion priced from cached machine tables | flow shop | total flowtime | — |
+| Activity lists, workers as resources | projects | multi-skill projects | — |
+| Sparse insertion over a linked order | linear ordering | feedback arc set | — |
+| Add/swap/drop walk on a pairing table | max clique | common subgraph | — |
+| One missing-edge budget in the clique walk | k-plex | k-defective clique | — |
+| Constraint weights, decision version | covers, colouring | connected dominating set | — |
+| Decision version with failure weights on an order | p-center, vertex cover | graph bandwidth | — |
+| Decision form on the cover exchange | p-center, cover | max-min diversity | — |
+| Insertion over jobs and machine separators | flow shop | machines, setups | — |
+| Stage-by-stage decoding of one job order | flow shop, tours | hybrid flow shop | — |
+| Add/swap/drop walk with missing-edge counts | max clique | k-plex | — |
+| Search schedule and lanes | directed FVS | undirected FVS | — |
+| Activity-list genetic search, one mode each | projects | multi-mode projects | — |
+| The same search with lags as longest paths | projects | projects with time lags | — |
+| Insert and eject | bin packing | course timetabling | — |
+| The course timetabling search | course timetabling | exam timetabling | — |
+| Partial packing, rising weights | bin packing | 2D bin packing | — |
+| Nearest and second-nearest facility, swap tabu | p-median | facility location | — |
+| Asymmetric tour moves on a path with precedence | asymmetric TSP | sequential ordering | — |
+| Path moves priced by time-window segments | sequential ordering, VRPTW | TSP with windows | — |
+| Time windows carrying linehaul order and backhaul load | VRPTW | VRP with backhauls | — |
+| Decision versions on the set-cover exchange | set cover | vertex p-center | — |
 
 ## Working from source
 
