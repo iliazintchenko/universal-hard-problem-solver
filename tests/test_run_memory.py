@@ -80,7 +80,7 @@ check("swap sparse kernel by memory", {"laid out where it fits": fits}, "n 6500,
 # the sparse kernel's estimate counts its whole layout: on 2,000 values of one variable each, no couplings, the walk's
 # peak is 0.56 GB (measured), so at 0.5 GB of memory run() says so before allocating, and at 0.7 GB it is laid out
 z0, zc = sp.csr_matrix((2000, 2000)), np.ones(2000, dtype=np.int64)
-with patch.object(LIBRARY.counts, "_swap_costs", lambda *a: (3., 2., 1.)):
+with patch.object(LIBRARY.counts, "_swap_costs", lambda *a: (2., 1.)):
     with replaced("_memory", MEMORY, lambda: 7 * 10**8):
         fits = _swap_layout(z0, zc, 0.0).sparse
     with replaced("_memory", MEMORY, lambda: 5 * 10**8):

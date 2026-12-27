@@ -14,33 +14,25 @@ from .loop import UNBOUNDED, _drive, _report
 from .run import _array, _count, _entries, _memory
 
 
-SWAP_SEP = 2.0   # an exchange walk takes the separable draw (uhps_anneal_swap_sep) where its step costs at most 1 /
-# SWAP_SEP of the cheaper of the array and sparse steps (the models' error band); 0: never
-SWAP_SEP_DENSE = 0.99   # and only where a variable is coupled to this share of the others or more: sparser, the
-# best single moves are often coupled at a cold beta, so draws are refused and steps enumerate (partitioning's levels)
-
-
-def _swap_costs(d, n, q, held, pairs):
-    """Estimated seconds per exchange. The separable draw scans fields and moves to other held values.
-    The array kernel streams all pairs. The sparse kernel refreshes moves and coupled pairs at both
-    endpoints and their neighbours, with mean degree d."""
-    sep = 2e-6 + 4e-9 * n * (held - 1) + 1e-9 * n * q
+def _swap_costs(d, n, q, pairs):
+    """Estimated seconds per exchange, (array, sparse). The array kernel streams all pairs. The sparse kernel refreshes
+    moves and coupled pairs at both endpoints and their neighbours, with mean degree d."""
     if q == 2:
         array = 0.32e-9 * pairs + 0.17e-9 * n * q + 10e-9 * n
         sparse = (2 * d + 2) * (120e-9 * (q - 1) + 18e-9 * d)
     else:
         array = 0.9e-9 * pairs + 13e-9 * n
         sparse = 580e-9 + (2 * d + 2) * (15e-9 * (q - 1) + 7e-9 * d)
-    return sep, array, sparse
+    return array, sparse
 
 
-def _swap_dense_over(count, n, sep, pairs):
-    """Whether a dense exchange kernel on n variables with `count` nonzero couplings, the separable draw (sep: its n x n
+def _swap_dense_over(count, n, cold, pairs):
+    """Whether a dense exchange kernel on n variables with `count` nonzero couplings, the cold move's (cold: its n x n
     float64 couplings) or the array kernel (those, its n x (n + 64) float32 workspace, and per pair of its rows padded
     to 64 (at most pairs + 64 n) the pair cost, the noise stored twice and the noise's draw: 24 bytes), would take more
     than half of the machine's memory while the sparse kernel's stored couplings (24 bytes each) take less
     (_use_sparse's rule): the sparse kernel runs then."""
-    dense = 8 * n * n + (0 if sep else 4 * n * (n + 64) + 24 * (pairs + 64 * n))
+    dense = 8 * n * n + (0 if cold else 4 * n * (n + 64) + 24 * (pairs + 64 * n))
     return 2 * dense > _memory() and 24 * count < dense
 
 
@@ -68,14 +60,12 @@ def _swap_sparse_bytes(count, counts, pairs_stored):
             + 16 * n * q + 8 * q * q + 48 * (q * (q - 1) // 2) + 64 * n)
 
 
-def _swap_kernels(count, n, q, held, pairs):
-    """Select the layout and price its step together. Return (separable, sparse, seconds per step)."""
-    d = count / n
-    sep, array, sparse = _swap_costs(d, n, q, held, pairs)
-    use_sep = bool(SWAP_SEP) and d >= SWAP_SEP_DENSE * n and SWAP_SEP * sep < min(array, sparse)
-    if (not use_sep and sparse < array) or _swap_dense_over(count, n, use_sep, pairs):
-        return False, True, sparse
-    return use_sep, False, sep if use_sep else array
+def _swap_kernels(count, n, q, pairs):
+    """Select the layout and price its step together. Return (sparse, seconds per step)."""
+    array, sparse = _swap_costs(count / n, n, q, pairs)
+    if sparse < array or _swap_dense_over(count, n, False, pairs):
+        return True, sparse
+    return False, array
 
 
 def _swap_worse(A, fields, table, start, x):
@@ -183,7 +173,7 @@ def _swap_search(couplings, fields, counts, table, num_steps, seed, tabu_lambda,
     cold = False
     if problem.q == 2 and not _cut_table(table):
         count = _count(A)
-        _, array, sparse = _swap_costs(count / n, n, 2, 2, problem.pairs)
+        array, sparse = _swap_costs(count / n, n, 2, problem.pairs)
         cold = array <= sparse and not _swap_dense_over(count, n, True, problem.pairs)
     rng = np.random.default_rng(seed)
     if start is not None:
@@ -202,7 +192,7 @@ def _swap_search(couplings, fields, counts, table, num_steps, seed, tabu_lambda,
             return _levels(problem, num_steps, rng, until=until, alt=_unlinked(problem)).astype(np.int64)
         forecast = None
         if until:
-            _, sparse, step = _swap_kernels(_count(A), n, problem.q, int(np.count_nonzero(counts)), problem.pairs)
+            sparse, step = _swap_kernels(_count(A), n, problem.q, problem.pairs)
             if sparse:
                 # Leave one nanosecond per field for releasing the workspace, at most 3% of the time left.
                 until -= min(1e-9 * n * problem.q, .03 * max(0., until - time.process_time()))
@@ -217,7 +207,7 @@ def _swap_search(couplings, fields, counts, table, num_steps, seed, tabu_lambda,
 
 def _swap_cold_move(problem, rng, end=None, start=None):
     """The cold move for exchanges of two values, the loop's only move: the exchange walk at zero
-    temperature (uhps_anneal_swap_sep at beta = inf: each step the exchange of lowest dE the tabu allows, a tabu one
+    temperature (uhps_anneal_swap_sep: each step the exchange of lowest dE the tabu allows, a tabu one
     only below the walk's lowest), its tenure SWAP_TENURE steps at each value, 0.7 of it at the
     value most variables hold, times 1, 2, 4 or 8 by the step's place in each SWAP_PERIOD steps. It runs slice after
     slice (cut) and reports the best state it passes. Work is counted in steps of the scan's kernel (problem.pairs +
@@ -233,7 +223,6 @@ def _swap_cold_move(problem, rng, end=None, start=None):
     tenure = np.full(q, SWAP_TENURE, dtype=np.int64)
     tenure[np.argmax(problem.counts)] = int(0.7 * SWAP_TENURE + 0.5)
     per_step = problem.pairs + 7 * n                     # the entries a step of the scan's kernel reads
-    stats = np.zeros(4, dtype=np.int64)
     _, block, _, val = _swap_blocks(problem.counts)   # the positions in blocks by value, as _swap_layout's
     w = {}
 
@@ -258,13 +247,12 @@ def _swap_cold_move(problem, rng, end=None, start=None):
             # the entries that keep the charged work within the run's end: (carry + read) // per_step <= cap
             most = -1 if cap < 0 else max(0, (cap + 1) * per_step - carry[0] - 1)
             refused = _lib.uhps_cap_refused()
-            _lib.uhps_swap_sep_stats(stats)
-            _lib.uhps_anneal_swap_sep(A, T, n, q, val, w["pos"], w["F"], k, np.inf, np.inf, *lows.args,
-                                     int(rng.integers(1, 2**63)), 0.0, tenure, SWAP_PERIOD, span, w["until"], w["it"],
-                                     ctypes.byref(w["low"]), most)
-            _lib.uhps_swap_sep_stats(stats)
-            got = int(stats[3]) + carry[0]
-            rate[0] = max(1.0, int(stats[3]) / max(1, int(w["it"][0]) - i0))
+            _lib.uhps_swap_sep_read()
+            _lib.uhps_anneal_swap_sep(A, T, n, q, val, w["pos"], w["F"], k, *lows.args, int(rng.integers(1, 2**63)),
+                                     tenure, SWAP_PERIOD, span, w["until"], w["it"], ctypes.byref(w["low"]), most)
+            read = _lib.uhps_swap_sep_read()
+            got = read + carry[0]
+            rate[0] = max(1.0, read / max(1, int(w["it"][0]) - i0))
             c, carry[0] = divmod(got, per_step)
             done += c
             _cap_count(c)   # the run's end lowered by it: a later call of the slice (a CPU-limited piece) starts there
@@ -413,19 +401,16 @@ def _swap_layout(A, counts, tabu_tenure):
     state's positions are _swap_pos's): the values by count, the largest last, each a block of positions, block[v]
     value v's; val, each position's value; e, the first position of each position's next block; pairs, the pairs of
     positions at different values; tenure at a value, tabu_tenure times the mean steps between moves of a variable
-    (pairs over the positions of other values); sep and sparse, the kernel taken (_swap_kernels); then the sparse kernel's stored entries (with each entry's mirror, its
-    pair, and the pairs), or the couplings A as an array (with the separable draw its span), and for the array kernel rs
-    (rows padded to 64 pairs), P, D, its work array of P entries, and noise, a call's noise (_anneal_args)."""
+    (pairs over the positions of other values); sparse, the kernel taken (_swap_kernels); then the sparse kernel's
+    stored entries (with each entry's mirror, its pair, and the pairs), or for the array kernel the couplings A as an
+    array, rs (rows padded to 64 pairs), P, D, its work array of P entries, and noise, a call's noise (_anneal_args)."""
     n, q = int(np.sum(counts)), len(counts)
     order, block, sizes, val = _swap_blocks(counts)
     e = np.repeat(np.cumsum(sizes), sizes).astype(np.int32)
     pairs = int(np.sum(n - e))
     lay = types.SimpleNamespace(val=val, e=e, pairs=pairs, block=block, noise=None)
-    lay.sep, lay.sparse, _ = _swap_kernels(_count(A), n, q, len(order), pairs)
-    if lay.sep:
-        lay.A = _array(A, n)
-        lay.span = _span(lay.A)
-    elif lay.sparse:
+    lay.sparse, _ = _swap_kernels(_count(A), n, q, pairs)
+    if lay.sparse:
         row, col, data = _entries(A)
         ptr = np.concatenate(([0], np.cumsum(np.bincount(row, minlength=n)))).astype(np.int64)
         col = np.ascontiguousarray(col, dtype=np.int32)
@@ -489,16 +474,12 @@ def _swap_fields(A, table, fields, x):
 
 
 def _swap_kernel(lay, table, q, pos, F, steps, b0, b1, energy, rng, lam, ws, *, regional):
-    """One call of the exchange kernel the layout chose (_swap_layout: sparse, separable draw or array): `steps` steps
-    from beta b0 to b1 on the positions pos and fields F in the problem's workspace ws. Return both minima."""
+    """One call of the exchange kernel the layout chose (_swap_layout: sparse or array): `steps` steps from beta b0 to
+    b1 on the positions pos and fields F in the problem's workspace ws. Return both minima."""
     n = len(pos)
     lows, args, _ = _anneal_args(energy, pos, rng, lay.noise, lam, lay.tenure, regional=regional)
     if lay.sparse:
         _lib.uhps_anneal_sparse_swap(*lay.stored, table, n, q, lay.val, pos, F, steps, b0, b1, *args, ws)
-    elif lay.sep:
-        _lib.uhps_anneal_swap_sep(lay.A, table, n, q, lay.val, pos, F, steps, b0, b1, *args, 0, lay.span,
-                                 np.full(n * q, -1, dtype=np.int64), np.zeros(1, dtype=np.int64),
-                                 ctypes.byref(ctypes.c_double(lows.first.value)), -1)
     else:
         _lib.uhps_anneal_swap(lay.A, table, n, q, lay.val, lay.e, lay.rs, pos, F, lay.D, lay.noise, steps, b0, b1, *args, ws)
     return lows
